@@ -24,6 +24,12 @@ The program prints an address such as `http://192.168.1.5:4141`. Join the same W
 
 [START-HERE.txt](START-HERE.txt) covers running a release on Windows or Mac, allowing it through the firewall and fixing connection problems.
 
+## Check a copy before running it
+
+Copies passed between people can be altered. While you have internet, save the checksums from the [releases page](https://github.com/AntipasBen23/Doomsday/releases) somewhere separate from the folder. Compare them before the first run with `Get-FileHash` on Windows or `shasum -a 256` on a Mac.
+
+The `SHA256SUMS.txt` inside the folder only catches damage, since anyone who changes a program can change that file too. Releases are not signed yet.
+
 ## Documentation
 
 * [Product requirements](docs/prd.md)
