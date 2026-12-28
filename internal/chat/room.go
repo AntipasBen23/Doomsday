@@ -20,20 +20,18 @@ const (
 // ErrFull reports that no more phones can connect.
 var ErrFull = errors.New("too many devices are connected")
 
-// Event is either a new message or a change in the number of phones.
-type Event struct {
-	Message *store.Message
-	Devices int
-}
-
-// Subscription is one connected phone. Events is closed if the phone falls behind.
+// Subscription is one connected phone. Messages is closed if the phone falls
+// behind. Counts holds only the latest number of connected phones, so a burst
+// of arrivals can never push a phone out.
 type Subscription struct {
-	Events  <-chan Event
-	Backlog []store.Message
-	Devices int
-	Gap     bool // messages the phone missed are no longer retained
+	Messages <-chan store.Message
+	Counts   <-chan int
+	Backlog  []store.Message
+	Devices  int
+	Gap      bool // messages the phone missed are no longer retained
 
-	ch chan Event
+	messages chan store.Message
+	counts   chan int
 }
 
 // Room is the single writer of the log.
@@ -70,7 +68,7 @@ func (r *Room) Post(id, name, text string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	r.publish(Event{Message: &m})
+	r.publish(m)
 	return m.Seq, nil
 }
 
@@ -83,8 +81,8 @@ func (r *Room) Subscribe(logID string, after uint64) (*Subscription, error) {
 		return nil, ErrFull
 	}
 	msgs := r.log.Messages()
-	s := &Subscription{ch: make(chan Event, queueSize)}
-	s.Events = s.ch
+	s := &Subscription{messages: make(chan store.Message, queueSize), counts: make(chan int, 1)}
+	s.Messages, s.Counts = s.messages, s.counts
 
 	start := max(0, len(msgs)-Recent)
 	if logID == r.log.ID() && after <= r.log.LastSeq() {
@@ -96,7 +94,7 @@ func (r *Room) Subscribe(logID string, after uint64) (*Subscription, error) {
 	}
 	s.Backlog = append([]store.Message(nil), msgs[start:]...)
 
-	r.publish(Event{Devices: len(r.subs) + 1})
+	r.count(len(r.subs) + 1)
 	r.subs[s] = struct{}{}
 	s.Devices = len(r.subs)
 	return s, nil
@@ -110,18 +108,30 @@ func (r *Room) Unsubscribe(s *Subscription) {
 		return
 	}
 	delete(r.subs, s)
-	r.publish(Event{Devices: len(r.subs)})
+	r.count(len(r.subs))
 }
 
 // publish must be called with mu held. A phone with a full queue is dropped and
 // catches up when it reconnects, so one slow phone never delays the others.
-func (r *Room) publish(e Event) {
+func (r *Room) publish(m store.Message) {
 	for s := range r.subs {
 		select {
-		case s.ch <- e:
+		case s.messages <- m:
 		default:
 			delete(r.subs, s)
-			close(s.ch)
+			close(s.messages)
 		}
+	}
+}
+
+// count tells every phone how many are connected, replacing any unread value.
+// It must be called with mu held.
+func (r *Room) count(n int) {
+	for s := range r.subs {
+		select {
+		case <-s.counts:
+		default:
+		}
+		s.counts <- n
 	}
 }
