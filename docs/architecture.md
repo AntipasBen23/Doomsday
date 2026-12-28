@@ -16,7 +16,7 @@ One process, one writer, one append only log. This keeps ordering, recovery and 
 
 | Property | Guarantee | Limit |
 | --- | --- | --- |
-| Durability | A confirmed message survives a program crash | A lost disk loses it. Power loss depends on the hardware honouring a sync |
+| Durability | A confirmed message survives a program crash or a power cut | Power cuts rely on the drive honouring a flush. A lost disk loses it. See [decision 0003](decisions/0003-power-loss.md) |
 | Delivery | Phones retry until confirmed | Only while the page is open |
 | Repeats | A retried message is stored and shown once | Within the latest 5,000 messages |
 | Order | Every phone sees the same order, set by `seq` | Arrival order, not typing order |

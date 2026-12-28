@@ -268,7 +268,7 @@ func (l *Log) compact() error {
 		l.broken = true
 		return err
 	}
-	renameErr := os.Rename(tmp, l.path)
+	renameErr := replace(tmp, l.path)
 	f, err := os.OpenFile(l.path, os.O_RDWR, 0o600)
 	if err != nil {
 		l.broken = true
