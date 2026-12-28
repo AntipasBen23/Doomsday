@@ -211,15 +211,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-tick.C:
 			ok = send("ping", "", 0)
-		case e, open := <-sub.Events:
-			switch {
-			case !open:
+		case m, open := <-sub.Messages:
+			if !open {
 				return // too slow; the phone reconnects and catches up
-			case e.Message != nil:
-				ok = send("", fmt.Sprintf("%s:%d", id, e.Message.Seq), e.Message)
-			default:
-				ok = send("devices", "", e.Devices)
 			}
+			ok = send("", fmt.Sprintf("%s:%d", id, m.Seq), m)
+		case n := <-sub.Counts:
+			ok = send("devices", "", n)
 		}
 		if !ok {
 			return

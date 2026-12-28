@@ -42,8 +42,8 @@ func TestRepeatIsStoredAndSharedOnce(t *testing.T) {
 	if a, b := post(t, r, "x"), post(t, r, "x"); a != b {
 		t.Fatalf("seq %d and %d", a, b)
 	}
-	if len(s.ch) != 1 {
-		t.Fatalf("%d events", len(s.ch))
+	if len(s.messages) != 1 {
+		t.Fatalf("%d events", len(s.messages))
 	}
 }
 
@@ -78,7 +78,7 @@ func TestSlowPhoneIsDroppedWithoutBlocking(t *testing.T) {
 		post(t, r, fmt.Sprint(i))
 	}
 	n := 0
-	for range s.Events {
+	for range s.Messages {
 		n++
 	}
 	if n != queueSize {
@@ -90,13 +90,24 @@ func TestSlowPhoneIsDroppedWithoutBlocking(t *testing.T) {
 func TestPhoneLimit(t *testing.T) {
 	r := newRoom(t)
 	for range MaxPhones {
-		s := subscribe(t, r, "", 0)
-		go func() {
-			for range s.Events {
-			}
-		}()
+		subscribe(t, r, "", 0)
 	}
 	if _, err := r.Subscribe("", 0); err != ErrFull {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestArrivalsNeverDropAPhone(t *testing.T) {
+	r := newRoom(t)
+	first := subscribe(t, r, "", 0)
+	for range MaxPhones - 1 {
+		subscribe(t, r, "", 0)
+	}
+	if n := <-first.Counts; n != MaxPhones {
+		t.Fatalf("count %d", n)
+	}
+	post(t, r, "x")
+	if m, open := <-first.Messages; !open || m.ID != "x" {
+		t.Fatal("phone was dropped")
 	}
 }
