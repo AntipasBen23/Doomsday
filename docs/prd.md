@@ -28,7 +28,7 @@ Version 1 is finished when every check passes on real devices with the internet 
 | L4 | Sends to every phone | All phones show it within 2 seconds |
 | L5 | Ignores repeats | The same message sent twice shows once |
 | L6 | Explains problems | Says what to do if the port is busy or there is no network |
-| L7 | Limits abuse | One phone cannot send more than 20 messages in 10 seconds |
+| L7 | Limits abuse | One phone cannot send more than 20 messages in 10 seconds, or 200 in 10 minutes |
 | P1 | Works in current Safari and Chrome | An iPhone and an Android phone can chat |
 | P2 | Loads nothing from the internet | Looks and works the same offline |
 | P3 | Asks for a name first | An empty name cannot send |

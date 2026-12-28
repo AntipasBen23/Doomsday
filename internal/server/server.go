@@ -44,7 +44,9 @@ type server struct {
 func New(room *chat.Room) http.Handler {
 	s := &server{
 		room:  room,
-		limit: newLimiter(20, 10*time.Second),
+		// The short rule stops bursts. The long one keeps a single device from
+		// pushing the retained history out in less than several hours.
+		limit: newLimiter(rule{20, 10 * time.Second}, rule{200, 10 * time.Minute}),
 		csp: "default-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" +
 			"; script-src " + inlineHash(page, "script") +
 			"; style-src " + inlineHash(page, "style"),
