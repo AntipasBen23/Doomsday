@@ -1,0 +1,12 @@
+# Optional local hooks. They catch problems before CI does.
+# Install once: go install github.com/evilmartians/lefthook/v2@v2.3.3 && lefthook install
+pre-commit:
+  commands:
+    format:
+      glob: "*.go"
+      run: test -z "$(gofmt -l {staged_files})"
+
+pre-push:
+  commands:
+    check:
+      run: sh scripts/check.sh

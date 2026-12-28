@@ -10,7 +10,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `gofmt`, `go vet` and `go test` pass
+- [ ] `sh scripts/check.sh` passes
 - [ ] New behaviour has a test
 - [ ] Nothing contacts the internet
 - [ ] Docs and decision notes are updated where needed

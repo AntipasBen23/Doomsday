@@ -22,15 +22,24 @@ Doomsday is licensed under [Apache 2.0](LICENSE). Under section 5 of the license
 
 ## Development
 
-You need Go 1.25 or newer.
+You need Go 1.25 or newer. The build uses the toolchain named in `go.mod`.
 
 ```
 go run .
-gofmt -l .
-go vet ./...
-go test ./...
-go test -race ./...   # needs a C compiler; CI always runs it
+sh scripts/check.sh          # format, vet, static analysis, rules, tests
+RACE=1 sh scripts/check.sh   # adds the race detector; needs a C compiler
 ```
+
+On Windows, run the script from Git Bash.
+
+Optional hooks run these checks for you with [Lefthook](https://github.com/evilmartians/lefthook):
+
+```
+go install github.com/evilmartians/lefthook/v2@v2.3.3
+lefthook install
+```
+
+Hooks can be skipped. CI cannot: `main` accepts changes only through a pull request whose checks pass, and that applies to maintainers too.
 
 Every behaviour change needs a test that fails without it. Bug fixes start with a test that reproduces the bug.
 
