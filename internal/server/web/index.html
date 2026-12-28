@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doomsday</title>
+<style>
+:root { color-scheme: light dark; --muted: #777; --line: #8884; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 16px/1.4 system-ui, sans-serif; }
+header { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+h1 { display: inline; margin: 0; font-size: 18px; }
+#status { float: right; color: var(--muted); font-size: 14px; }
+#warning { margin: 6px 0 0; padding: 4px 8px; border-radius: 6px; background: #ffd54a; color: #000; font-size: 13px; }
+main { flex: 1; overflow-y: auto; padding: 8px 12px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+li b { margin-right: 6px; }
+li small, #notice { color: var(--muted); font-size: 12px; }
+#pending li { opacity: .6; }
+#notice { padding: 0 12px; min-height: 1.4em; }
+form { display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+input { flex: 1; min-width: 0; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+button { padding: 10px 16px; font: inherit; border-radius: 8px; border: 1px solid var(--line); }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Doomsday</h1>
+  <span id="status">Connecting</span>
+  <p id="warning">Not private. Anyone on this Wi-Fi can read messages, and names are not verified.</p>
+</header>
+<main>
+  <ul id="messages"></ul>
+  <ul id="pending"></ul>
+</main>
+<div id="notice" role="status"></div>
+<form id="join">
+  <input id="name" maxlength="30" placeholder="Your name" autocomplete="nickname" aria-label="Your name">
+  <button>Join</button>
+</form>
+<form id="compose" hidden>
+  <input id="text" maxlength="1000" placeholder="Message" autocomplete="off" aria-label="Message">
+  <button>Send</button>
+</form>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// Storage can be unavailable in private browsing. Chat still works without it.
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { $("notice").textContent = "This browser cannot keep unsent messages if the page closes."; }
+}
+
+let name = load("name", "");
+let outbox = load("outbox", []);
+let log = "", last = "", source, heard = 0, sending = false, retry;
+const shown = new Set();
+
+function item(who, what, when) {
+  const li = document.createElement("li");
+  const b = document.createElement("b");
+  const small = document.createElement("small");
+  b.textContent = who;
+  small.textContent = when;
+  li.append(b, small, "\n" + what);
+  return li;
+}
+
+function renderPending() {
+  $("pending").replaceChildren(...outbox.map((m) => item(m.name, m.text, "sending")));
+}
+
+function drop(id) {
+  outbox = outbox.filter((m) => m.id !== id);
+  save("outbox", outbox);
+  renderPending();
+}
+
+function show(m) {
+  if (outbox.some((p) => p.id === m.id)) drop(m.id);
+  if (shown.has(m.id)) return;
+  shown.add(m.id);
+  const main = document.querySelector("main");
+  const atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+  const time = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  $("messages").append(item(m.name, m.text, time));
+  if (atBottom) main.scrollTop = main.scrollHeight;
+}
+
+function devices(n) {
+  $("status").textContent = n === 1 ? "1 device connected" : n + " devices connected";
+}
+
+function connect() {
+  source?.close();
+  heard = Date.now();
+  source = new EventSource(last ? "/events?after=" + encodeURIComponent(last) : "/events");
+  const on = (type, fn) => source.addEventListener(type, (e) => {
+    heard = Date.now();
+    fn(JSON.parse(e.data), e);
+  });
+  on("hello", (h) => {
+    if (log && h.log !== log) {
+      $("messages").replaceChildren();
+      shown.clear();
+      last = "";
+    }
+    log = h.log;
+    devices(h.devices);
+    $("notice").textContent = h.gap ? "Some older messages are no longer available." : "";
+    flush();
+  });
+  on("devices", devices);
+  on("ping", () => {});
+  on("message", (m, e) => { last = e.lastEventId; show(m); });
+  source.onerror = () => {
+    $("status").textContent = "Out of reach";
+    heard = 0; // the watchdog reconnects if the browser gives up
+  };
+}
+
+async function flush() {
+  clearTimeout(retry);
+  if (sending) return;
+  sending = true;
+  while (outbox.length) {
+    const m = outbox[0];
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 10000);
+    try {
+      const res = await fetch("/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(m),
+        signal: abort.signal,
+      });
+      const body = await res.json();
+      if (body.ok) { drop(m.id); continue; }
+      $("notice").textContent = "Not sent: " + body.error + ".";
+      // A rejected message would fail forever and block the ones behind it.
+      if (res.status === 400) { $("text").value ||= m.text; drop(m.id); continue; }
+    } catch {
+      // Out of reach. The message stays in the outbox.
+    } finally {
+      clearTimeout(timer);
+    }
+    break;
+  }
+  sending = false;
+  if (outbox.length) retry = setTimeout(flush, 5000);
+}
+
+function newID() {
+  // randomUUID is unavailable over plain http.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function ready() {
+  $("join").hidden = !!name;
+  $("compose").hidden = !name;
+}
+
+$("join").onsubmit = (e) => {
+  e.preventDefault();
+  name = $("name").value.trim();
+  if (name) save("name", name);
+  ready();
+};
+
+$("compose").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  outbox.push({ id: newID(), name, text });
+  save("outbox", outbox);
+  $("text").value = "";
+  renderPending();
+  flush();
+};
+
+// Phones often drop the stream while locked without telling the page.
+function watchdog() {
+  const silent = heard > 0 && Date.now() - heard > 40000;
+  if (silent || source.readyState === EventSource.CLOSED) connect();
+}
+setInterval(watchdog, 3000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { watchdog(); flush(); } });
+
+ready();
+renderPending();
+connect();
+</script>
+</body>
+</html>
