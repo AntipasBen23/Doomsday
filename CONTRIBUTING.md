@@ -2,6 +2,10 @@
 
 Doomsday has to work on the worst day, on someone else's laptop, with nobody to ask for help. We value reliability and simplicity over features.
 
+## License
+
+Doomsday is licensed under [Apache 2.0](LICENSE). Under section 5 of the license, a contribution you submit is offered under the same terms unless you say otherwise. Only submit work you have the right to license.
+
 ## Before you start
 
 * For anything larger than a small fix, open an issue or comment on an existing one first. Agreeing on the approach early saves your time and ours.

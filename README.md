@@ -25,3 +25,7 @@ The program prints an address such as `http://192.168.1.5:4141`. Join the same W
 * [Product requirements](docs/prd.md)
 * [Architecture](docs/architecture.md)
 * [Contributing](CONTRIBUTING.md)
+
+## License
+
+[Apache 2.0](LICENSE)
