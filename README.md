@@ -20,6 +20,10 @@ go run .
 
 The program prints an address such as `http://192.168.1.5:4141`. Join the same Wi-Fi on a phone and open it.
 
+## Firewall and security warnings
+
+[START-HERE.txt](START-HERE.txt) covers running a release on Windows or Mac, allowing it through the firewall and fixing connection problems.
+
 ## Documentation
 
 * [Product requirements](docs/prd.md)

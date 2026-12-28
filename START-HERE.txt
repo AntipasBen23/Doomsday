@@ -1,0 +1,77 @@
+DOOMSDAY: chat with people nearby when the internet is off
+
+One person (the host) runs Doomsday on a laptop.
+Everyone else joins with their phone's browser and installs nothing.
+
+CHAT IS NOT PRIVATE. Anyone on the same Wi-Fi can read it, and names
+are not checked.
+
+
+BEFORE THE INTERNET GOES OFF
+
+1. Keep this whole folder on your laptop.
+2. Open the program once, using the steps below, to check that it works.
+3. Copy the folder to friends' laptops.
+
+
+START IT
+
+1. Connect the laptop to a Wi-Fi router or a phone hotspot.
+   A router usually works without internet as long as it has power.
+2. Open the program for your laptop:
+
+   Windows ................... doomsday-windows.exe
+   Mac with an Apple chip .... doomsday-mac
+   Mac with an Intel chip .... doomsday-mac-intel
+   (On a Mac, "About This Mac" in the Apple menu shows the chip.)
+
+3. A window shows an address such as http://192.168.1.5:4141
+   Keep that window open. Closing it stops the chat.
+4. On each phone, join the same Wi-Fi and type that address into
+   the browser. Add a name and start chatting.
+
+
+IF WINDOWS WARNS YOU
+
+* "Windows protected your PC": click "More info", then "Run anyway".
+* A firewall question: tick Private and Public, then "Allow access".
+* If you refused: open Windows Security, "Firewall & network
+  protection", "Allow an app through firewall", "Change settings",
+  and tick Doomsday for Private and Public.
+
+
+IF YOUR MAC WARNS YOU
+
+* The program "cannot be opened" or "was not opened": open System
+  Settings, "Privacy & Security", scroll down, click "Open Anyway".
+* A question about incoming connections: click "Allow".
+* "Permission denied": open Terminal, type  chmod +x  and a space,
+  drag the program into the window, press Return.
+
+
+IF PHONES CANNOT CONNECT
+
+* Check the phone is on the same Wi-Fi, and turn off mobile data.
+* Type the address exactly, starting with http:// and not https://
+* Public and guest Wi-Fi often stop devices from seeing each other.
+  Use a phone hotspot or your own router instead.
+* If the laptop's address changed, use the new one. Messages still
+  waiting to send under the old address stay on that old page.
+
+
+YOUR MESSAGES
+
+They are saved in doomsday.log beside the program. The latest 5,000
+are kept. To start an empty chat, close Doomsday and delete that file.
+
+
+CHECK YOUR COPY IS GENUINE
+
+SHA256SUMS.txt in this folder catches damaged files. It cannot catch a
+deliberate change, because whoever changed a program could change the
+list too. While you have internet, save the checksums from
+https://github.com/AntipasBen23/Doomsday/releases somewhere else.
+
+To get a file's checksum:
+   Windows (PowerShell):  Get-FileHash doomsday-windows.exe
+   Mac (Terminal):        shasum -a 256 doomsday-mac
