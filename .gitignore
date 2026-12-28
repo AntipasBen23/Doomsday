@@ -1,0 +1,9 @@
+/dist/
+*.exe
+*.test
+*.out
+doomsday.log
+doomsday.log.tmp
+.DS_Store
+.claude/
+*.pdf
