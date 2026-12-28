@@ -11,7 +11,8 @@ BEFORE THE INTERNET GOES OFF
 
 1. Keep this whole folder on your laptop.
 2. Open the program once, using the steps below, to check that it works.
-3. Copy the folder to friends' laptops.
+3. Close it, delete doomsday.log from the folder, then copy the folder
+   to friends' laptops. That file holds your chat messages and names.
 
 
 START IT
