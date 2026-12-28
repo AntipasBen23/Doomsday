@@ -40,7 +40,7 @@ func TestKilledProgramKeepsConfirmedMessages(t *testing.T) {
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 
 	start := func() *exec.Cmd {
-		cmd := exec.Command(bin, "-port", fmt.Sprint(port), "-data", filepath.Join(dir, "log"))
+		cmd := exec.Command(bin, "-host", "127.0.0.1", "-port", fmt.Sprint(port), "-data", filepath.Join(dir, "log"))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}

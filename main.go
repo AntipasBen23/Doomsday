@@ -19,10 +19,11 @@ import (
 
 func main() {
 	port := flag.Int("port", 4141, "port to listen on")
+	host := flag.String("host", "", "address to listen on (default: every network)")
 	data := flag.String("data", "", "message file (default: doomsday.log beside the program)")
 	flag.Parse()
 
-	if err := run(*port, *data); err != nil {
+	if err := run(*host, *port, *data); err != nil {
 		fmt.Fprintln(os.Stderr, "Doomsday stopped:", err)
 		// A double clicked window on Windows closes on exit and takes the error with it.
 		if runtime.GOOS == "windows" {
@@ -33,7 +34,7 @@ func main() {
 	}
 }
 
-func run(port int, data string) error {
+func run(host string, port int, data string) error {
 	if data == "" {
 		exe, err := os.Executable()
 		if err != nil {
@@ -43,7 +44,7 @@ func run(port int, data string) error {
 	}
 
 	// Listen before opening the log so a second copy never touches it.
-	listener, err := net.Listen("tcp4", fmt.Sprintf(":%d", port))
+	listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", host, port))
 	if err != nil {
 		return fmt.Errorf("port %d is not available. Doomsday may already be running, or try -port %d (%w)", port, port+1, err)
 	}
@@ -55,7 +56,7 @@ func run(port int, data string) error {
 	}
 	defer log.Close()
 
-	announce(listener.Addr().(*net.TCPAddr).Port)
+	announce(listener.Addr().(*net.TCPAddr))
 	srv := &http.Server{
 		Handler:           server.New(chat.New(log)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -65,9 +66,16 @@ func run(port int, data string) error {
 	return srv.Serve(listener)
 }
 
-func announce(port int) {
+func announce(bound *net.TCPAddr) {
+	port := bound.Port
 	var urls []string
-	addrs, _ := net.InterfaceAddrs()
+	var addrs []net.Addr
+	switch {
+	case bound.IP.IsUnspecified():
+		addrs, _ = net.InterfaceAddrs()
+	case !bound.IP.IsLoopback():
+		urls = append(urls, "http://"+bound.String())
+	}
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
 			urls = append(urls, fmt.Sprintf("http://%s:%d", n.IP, port))
