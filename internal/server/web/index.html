@@ -65,8 +65,10 @@ const shown = new Set();
 function item(who, what, when) {
   const li = document.createElement("li");
   const b = document.createElement("b");
+  const isolated = document.createElement("bdi");
   const small = document.createElement("small");
-  b.textContent = who;
+  isolated.textContent = who;
+  b.append(isolated);
   small.textContent = when;
   li.append(b, small, "\n" + what);
   return li;

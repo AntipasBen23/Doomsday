@@ -6,11 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 
 	"github.com/AntipasBen23/Doomsday/internal/chat"
 	"github.com/AntipasBen23/Doomsday/internal/server"
@@ -46,7 +44,7 @@ func run(host string, port int, data string) error {
 	// Listen before opening the log so a second copy never touches it.
 	listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", host, port))
 	if err != nil {
-		return fmt.Errorf("port %d is not available. Doomsday may already be running, or try -port %d (%w)", port, port+1, err)
+		return fmt.Errorf("port %d is not available. Doomsday may already be running (%w)", port, err)
 	}
 	defer listener.Close()
 
@@ -57,13 +55,8 @@ func run(host string, port int, data string) error {
 	defer log.Close()
 
 	announce(listener.Addr().(*net.TCPAddr))
-	srv := &http.Server{
-		Handler:           server.New(chat.New(log)),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 << 10,
-	}
-	return srv.Serve(listener)
+	srv := server.NewHTTPServer(server.New(chat.New(log)))
+	return srv.Serve(server.LimitListener(listener))
 }
 
 func announce(bound *net.TCPAddr) {
