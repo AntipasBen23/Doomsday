@@ -129,7 +129,7 @@ function connect() {
 
 async function flush() {
   clearTimeout(retry);
-  if (sending) return;
+  if (sending || !name) return; // no name while a new one is being asked for
   sending = true;
   while (outbox.length) {
     const m = outbox[0];
