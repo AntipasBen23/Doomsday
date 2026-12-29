@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -190,4 +191,46 @@ func FuzzOpen(f *testing.F) {
 			t.Fatal("confirmed message lost after reopening")
 		}
 	})
+}
+
+func TestSecondWriterIsRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	l := mustOpen(t, path, Keep)
+	mustAppend(t, l, "a")
+	if second, err := Open(path); err == nil {
+		second.Close()
+		t.Fatal("a second writer opened the log")
+	}
+	l.Close()
+	mustOpen(t, path, Keep).Close()
+}
+
+func TestHostileRecordsAreIgnored(t *testing.T) {
+	head := `{"log":"0123456789abcdef0123456789abcdef","v":1}` + "\n"
+	path := filepath.Join(t.TempDir(), "log")
+	content := head +
+		`{"seq":18446744073709551615,"id":"max"}` + "\n" +
+		`{"seq":1,"id":"huge","text":"` + strings.Repeat("x", 1<<20) + `"}` + "\n" +
+		`{"seq":1,"id":"good"}` + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := mustOpen(t, path, Keep)
+	defer l.Close()
+	if got := l.Messages(); len(got) != 1 || got[0].ID != "good" {
+		t.Fatalf("got %d messages", len(got))
+	}
+	if m := mustAppend(t, l, "next"); m.Seq != 2 {
+		t.Fatalf("seq %d", m.Seq)
+	}
+}
+
+func TestForgedLogIDIsRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	if err := os.WriteFile(path, []byte(`{"log":"a\ndata: x","v":1}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("expected an error")
+	}
 }
