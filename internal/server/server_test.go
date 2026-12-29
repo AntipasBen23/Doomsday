@@ -58,16 +58,19 @@ func TestRequestChecks(t *testing.T) {
 		edit func(*http.Request)
 		want int
 	}{
-		"ok":             {good, nil, 200},
-		"domain name":    {good, func(r *http.Request) { r.Host = "evil.example" }, 403},
-		"other origin":   {good, func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }, 403},
-		"form post":      {good, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, 415},
-		"empty name":     {message('b', " ", "hi"), nil, 400},
-		"empty text":     {message('b', "Ada", ""), nil, 400},
-		"long text":      {message('b', "Ada", strings.Repeat("x", maxText+1)), nil, 400},
-		"long multibyte": {message('c', "Ada", strings.Repeat("é", maxText)), nil, 200},
-		"oversized":      {message('b', "Ada", strings.Repeat("x", maxBody)), nil, 400},
-		"bad id":         {`{"id":"1","name":"Ada","text":"hi"}`, nil, 400},
+		"ok":              {good, nil, 200},
+		"domain name":     {good, func(r *http.Request) { r.Host = "evil.example" }, 403},
+		"other origin":    {good, func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }, 403},
+		"form post":       {good, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, 415},
+		"empty name":      {message('b', " ", "hi"), nil, 400},
+		"empty text":      {message('b', "Ada", ""), nil, 400},
+		"long text":       {message('b', "Ada", strings.Repeat("x", maxText+1)), nil, 400},
+		"long multibyte":  {message('c', "Ada", strings.Repeat("é", maxText)), nil, 200},
+		"oversized":       {message('b', "Ada", strings.Repeat("x", maxBody)), nil, 400},
+		"reordering name": {message('b', `A\u202eda`, "hi"), nil, 400},
+		"blank name":      {message('b', `\u200b`, "hi"), nil, 400},
+		"cross site":      {good, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
+		"bad id":          {`{"id":"1","name":"Ada","text":"hi"}`, nil, 400},
 	} {
 		if got := send(t, ts, tc.body, tc.edit); got != tc.want {
 			t.Errorf("%s: got %d, want %d", name, got, tc.want)

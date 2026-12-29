@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
@@ -35,6 +36,7 @@ const (
 )
 
 type server struct {
+	open  streams
 	room  *chat.Room
 	limit *limiter
 	csp   string
@@ -44,6 +46,7 @@ type server struct {
 func New(room *chat.Room) http.Handler {
 	s := &server{
 		room: room,
+		open: streams{byAddr: map[string][]*context.CancelFunc{}},
 		// The short rule stops bursts. The long one keeps a single device from
 		// pushing the retained history out in less than several hours.
 		limit: newLimiter(rule{20, 10 * time.Second}, rule{200, 10 * time.Minute}),
@@ -69,6 +72,15 @@ func inlineHash(doc, tag string) string {
 // guard rejects domain names, which stops DNS rebinding, and sets safety headers.
 func (s *server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !local(r.RemoteAddr) {
+			http.Error(w, "Doomsday only serves nearby devices", http.StatusForbidden)
+			return
+		}
+		// Browsers label requests another website caused.
+		if r.URL.Path != "/" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "request came from another website", http.StatusForbidden)
+			return
+		}
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
 			host = strings.Trim(r.Host, "[]")
@@ -113,7 +125,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	case !validID(in.ID):
 		fail(w, http.StatusBadRequest, "invalid message id")
 		return
-	case in.Name == "" || utf8.RuneCountInString(in.Name) > maxName || strings.ContainsFunc(in.Name, unicode.IsControl):
+	case !validName(in.Name):
 		fail(w, http.StatusBadRequest, "name must be 1 to 30 characters")
 		return
 	case in.Text == "" || utf8.RuneCountInString(in.Text) > maxText:
@@ -140,6 +152,18 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
 }
 
+// validName rejects names that look blank or rearrange the text around them.
+// Joiners stay, because several scripts and emoji need them.
+func validName(name string) bool {
+	hidden := func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) ||
+			unicode.In(r, unicode.Zl, unicode.Zp) || r == '\u200b' || r == '\ufeff'
+	}
+	return utf8.RuneCountInString(name) <= maxName &&
+		!strings.ContainsFunc(name, hidden) &&
+		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) })
+}
+
 func validID(id string) bool {
 	return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == ""
 }
@@ -155,6 +179,10 @@ func reply(w http.ResponseWriter, status int, body any) {
 }
 
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet { // the GET route also matches HEAD
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
 	// The header is set by the browser on automatic reconnects and is the newer of the two.
 	last := r.Header.Get("Last-Event-ID")
 	if last == "" {
@@ -172,6 +200,10 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.room.Unsubscribe(sub)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
+	defer s.open.add(addr, cancel)()
 	w.Header().Set("Content-Type", "text/event-stream")
 
 	rc := http.NewResponseController(w)
@@ -207,7 +239,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		ok := true
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-tick.C:
 			ok = send("ping", "", 0)

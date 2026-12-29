@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +23,13 @@ func TestEveryStreamGetsEveryMessageAtCapacity(t *testing.T) {
 		t.Skip("opens 200 connections")
 	}
 	ts, room := newServer(t)
+	var next atomic.Int32
+	handler := ts.Config.Handler
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := next.Add(1)
+		r.RemoteAddr = fmt.Sprintf("10.0.%d.%d:5000", n/250, n%250+1)
+		handler.ServeHTTP(w, r)
+	})
 
 	stalled, err := net.Dial("tcp", ts.Listener.Addr().String())
 	if err != nil {
