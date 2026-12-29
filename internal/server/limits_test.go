@@ -49,7 +49,7 @@ func TestOnlyNearbyAddresses(t *testing.T) {
 func TestStreamOutlivesReadTimeoutButStalledBodyDoesNot(t *testing.T) {
 	ts, room := newServer(t)
 	srv := NewHTTPServer(ts.Config.Handler)
-	srv.ReadTimeout = 300 * time.Millisecond
+	srv.ReadTimeout, srv.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

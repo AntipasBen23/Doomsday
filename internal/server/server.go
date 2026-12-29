@@ -46,7 +46,7 @@ type server struct {
 func New(room *chat.Room) http.Handler {
 	s := &server{
 		room: room,
-		open: streams{byAddr: map[string][]*context.CancelFunc{}},
+		open: streams{byAddr: map[string][]*func(){}},
 		// The short rule stops bursts. The long one keeps a single device from
 		// pushing the retained history out in less than several hours.
 		limit: newLimiter(rule{20, 10 * time.Second}, rule{200, 10 * time.Minute}),
@@ -77,7 +77,9 @@ func (s *server) guard(next http.Handler) http.Handler {
 			return
 		}
 		// Browsers label requests another website caused.
-		if r.URL.Path != "/" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		origin := r.Header.Get("Origin")
+		foreign := origin != "" && origin != "http://"+r.Host
+		if r.URL.Path != "/" && (foreign || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
 			http.Error(w, "request came from another website", http.StatusForbidden)
 			return
 		}
@@ -104,10 +106,6 @@ func (s *server) index(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) post(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
-		fail(w, http.StatusForbidden, "request came from another website")
-		return
-	}
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
 		fail(w, http.StatusUnsupportedMediaType, "send JSON")
 		return
@@ -120,7 +118,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "message could not be read")
 		return
 	}
-	in.Name, in.Text = strings.TrimSpace(in.Name), strings.TrimSpace(in.Text)
+	in.Name, in.Text = cleanName(in.Name), strings.TrimSpace(in.Text)
 	switch {
 	case !validID(in.ID):
 		fail(w, http.StatusBadRequest, "invalid message id")
@@ -152,16 +150,29 @@ func (s *server) post(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
 }
 
-// validName rejects names that look blank or rearrange the text around them.
-// Joiners stay, because several scripts and emoji need them.
+// cleanName removes characters that hide or rearrange text. Keyboards can add
+// them unnoticed, so they are dropped rather than refused. Joiners stay,
+// because several scripts and emoji need them.
+func cleanName(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) ||
+			unicode.In(r, unicode.Zl, unicode.Zp) || r == '\u200b' || r == '\ufeff' {
+			return -1
+		}
+		return r
+	}, name))
+}
+
+// validName requires a short name with something a reader can see.
 func validName(name string) bool {
-	hidden := func(r rune) bool {
-		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) ||
-			unicode.In(r, unicode.Zl, unicode.Zp) || r == '\u200b' || r == '\ufeff'
+	visible := func(r rune) bool {
+		switch r {
+		case '\u115f', '\u1160', '\u3164', '\uffa0', '\u2800': // drawn blank
+			return false
+		}
+		return unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S)
 	}
-	return utf8.RuneCountInString(name) <= maxName &&
-		!strings.ContainsFunc(name, hidden) &&
-		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) })
+	return utf8.RuneCountInString(name) <= maxName && strings.ContainsFunc(name, visible)
 }
 
 func validID(id string) bool {
@@ -194,7 +205,12 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		logID = ""
 	}
 
+	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
 	sub, err := s.room.Subscribe(logID, after)
+	// A full room may be holding this phone's own dead stream.
+	if errors.Is(err, chat.ErrFull) && s.open.endOldest(addr) {
+		sub, err = s.room.Subscribe(logID, after)
+	}
 	if errors.Is(err, chat.ErrFull) {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -202,15 +218,21 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	defer s.room.Unsubscribe(sub)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
-	defer s.open.add(addr, cancel)()
 	w.Header().Set("Content-Type", "text/event-stream")
 
 	rc := http.NewResponseController(w)
+	// Ending a stream frees its place at once and interrupts a blocked write.
+	defer s.open.add(addr, func() {
+		cancel()
+		s.room.Unsubscribe(sub)
+		_ = rc.SetWriteDeadline(time.Now())
+	})()
 	id := s.room.LogID()
 	send := func(event, eventID string, data any) bool {
 		b, err := json.Marshal(data)
-		if err != nil || rc.SetWriteDeadline(time.Now().Add(writeTimeout)) != nil {
+		// The context is checked after the deadline is set, so that ending the
+		// stream cannot be undone by the next write.
+		if err != nil || rc.SetWriteDeadline(time.Now().Add(writeTimeout)) != nil || ctx.Err() != nil {
 			return false
 		}
 		if eventID != "" {

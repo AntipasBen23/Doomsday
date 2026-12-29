@@ -67,7 +67,8 @@ func TestRequestChecks(t *testing.T) {
 		"long text":       {message('b', "Ada", strings.Repeat("x", maxText+1)), nil, 400},
 		"long multibyte":  {message('c', "Ada", strings.Repeat("é", maxText)), nil, 200},
 		"oversized":       {message('b', "Ada", strings.Repeat("x", maxBody)), nil, 400},
-		"reordering name": {message('b', `A\u202eda`, "hi"), nil, 400},
+		"reordering name": {message('d', `A\u202eda`, "hi"), nil, 200}, // stripped
+		"filler name":     {message('b', `\u3164\ufe0f`, "hi"), nil, 400},
 		"blank name":      {message('b', `\u200b`, "hi"), nil, 400},
 		"cross site":      {good, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
 		"bad id":          {`{"id":"1","name":"Ada","text":"hi"}`, nil, 400},
@@ -126,5 +127,28 @@ func TestPagePolicyCoversInlineCode(t *testing.T) {
 	}
 	if strings.Contains(page, "innerHTML") || strings.Contains(page, "://") {
 		t.Fatal("page must not use innerHTML or load anything external")
+	}
+}
+
+func TestHiddenCharactersAreRemovedFromNames(t *testing.T) {
+	if got := cleanName("\u200fAda\u202e\n"); got != "Ada" {
+		t.Fatalf("got %q", got)
+	}
+	if got := cleanName("\u0645\u06cc\u200c\u0631"); got != "\u0645\u06cc\u200c\u0631" {
+		t.Fatalf("joiner removed: %q", got)
+	}
+}
+
+func TestForeignPageCannotOpenAStream(t *testing.T) {
+	ts, _ := newServer(t)
+	req, _ := http.NewRequest("GET", ts.URL+"/events", nil)
+	req.Header.Set("Origin", "http://evil.example")
+	res, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("got %d", res.StatusCode)
 	}
 }

@@ -213,6 +213,9 @@ func (l *Log) Append(m Message) (Message, error) {
 		return Message{}, ErrBroken
 	}
 	m.Seq = l.seq + 1
+	if m.Seq >= maxSeq {
+		return Message{}, errors.New("the log has no sequence numbers left; start a new one")
+	}
 	if err := l.write(m); err != nil {
 		return Message{}, err
 	}

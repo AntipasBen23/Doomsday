@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"net/netip"
@@ -10,7 +9,7 @@ import (
 )
 
 const (
-	maxStreamsPerAddress = 4
+	maxStreamsPerAddress = 8 // several phones can share one address
 	maxConnsPerAddress   = 16
 	maxConns             = 512
 	readTimeout          = 15 * time.Second
@@ -23,8 +22,10 @@ func NewHTTPServer(h http.Handler) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       readTimeout,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 << 10,
+		// Event streams move this deadline forward before every write.
+		WriteTimeout:   readTimeout,
+		IdleTimeout:    time.Minute,
+		MaxHeaderBytes: 16 << 10,
 	}
 }
 
@@ -41,39 +42,58 @@ func local(remoteAddr string) bool {
 	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || sharedRange.Contains(a)
 }
 
-// streams limits how many event streams one address holds. A newer stream
-// replaces the oldest, so a phone is never locked out by its own dead ones.
+// streams tracks the event streams of each address, so that a newer one can
+// replace the oldest and a phone is not locked out by its own dead ones.
 type streams struct {
 	mu     sync.Mutex
-	byAddr map[string][]*context.CancelFunc
+	byAddr map[string][]*func()
 }
 
-func (s *streams) add(addr string, cancel context.CancelFunc) (remove func()) {
+// add registers a stream by the function that ends it.
+func (s *streams) add(addr string, end func()) (remove func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry := &cancel
-	list := append(s.byAddr[addr], entry)
-	if len(list) > maxStreamsPerAddress {
-		(*list[0])()
-		list = list[1:]
+	entry := &end
+	s.byAddr[addr] = append(s.byAddr[addr], entry)
+	for len(s.byAddr[addr]) > maxStreamsPerAddress {
+		s.endOldestLocked(addr)
 	}
-	s.byAddr[addr] = list
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		list := s.byAddr[addr]
 		for i, e := range list {
 			if e == entry {
-				list = append(list[:i:i], list[i+1:]...)
-				break
+				s.set(addr, append(list[:i:i], list[i+1:]...))
+				return
 			}
 		}
-		if len(list) == 0 {
-			delete(s.byAddr, addr)
-		} else {
-			s.byAddr[addr] = list
-		}
 	}
+}
+
+// endOldest ends the address's oldest stream and reports whether it had one.
+func (s *streams) endOldest(addr string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.endOldestLocked(addr)
+}
+
+func (s *streams) endOldestLocked(addr string) bool {
+	list := s.byAddr[addr]
+	if len(list) == 0 {
+		return false
+	}
+	(*list[0])()
+	s.set(addr, list[1:])
+	return true
+}
+
+func (s *streams) set(addr string, list []*func()) {
+	if len(list) == 0 {
+		delete(s.byAddr, addr)
+		return
+	}
+	s.byAddr[addr] = list
 }
 
 // LimitListener closes connections beyond the total or per address limit.
@@ -94,8 +114,10 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		addr, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-		if l.take(addr) {
+		remote := c.RemoteAddr().String()
+		addr, _, _ := net.SplitHostPort(remote)
+		// Refuse outsiders here so they cannot use up the connection budget.
+		if local(remote) && l.take(addr) {
 			return &limitedConn{Conn: c, release: sync.OnceFunc(func() { l.release(addr) })}, nil
 		}
 		c.Close()

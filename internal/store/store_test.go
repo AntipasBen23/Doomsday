@@ -234,3 +234,12 @@ func TestForgedLogIDIsRefused(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+func TestLastSequenceNumberIsNeverUsed(t *testing.T) {
+	l := mustOpen(t, filepath.Join(t.TempDir(), "log"), Keep)
+	defer l.Close()
+	l.seq = maxSeq - 1
+	if _, err := l.Append(Message{ID: "a"}); err == nil {
+		t.Fatal("expected an error")
+	}
+}

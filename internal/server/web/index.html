@@ -145,6 +145,13 @@ async function flush() {
       const body = await res.json();
       if (body.ok) { drop(m.id); continue; }
       $("notice").textContent = "Not sent: " + body.error + ".";
+      // Ask for another name and keep the messages that are waiting.
+      if (res.status === 400 && body.error.startsWith("name")) {
+        name = "";
+        save("name", name);
+        ready();
+        break;
+      }
       // A rejected message would fail forever and block the ones behind it.
       if (res.status === 400) { $("text").value ||= m.text; drop(m.id); continue; }
     } catch {
@@ -171,7 +178,13 @@ function ready() {
 $("join").onsubmit = (e) => {
   e.preventDefault();
   name = $("name").value.trim();
-  if (name) save("name", name);
+  if (name) {
+    save("name", name);
+    outbox.forEach((m) => { m.name = name; });
+    save("outbox", outbox);
+    renderPending();
+    flush();
+  }
   ready();
 };
 
