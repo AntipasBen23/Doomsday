@@ -57,7 +57,7 @@ The first line holds the log ID and format version. Every later line is one JSON
 | Disk full | Error reply. The message stays in the outbox |
 | Sync fails | Writes stop until the program is restarted |
 | Phone too slow | Disconnected, then catches up |
-| Program started twice | The second copy finds the port busy and exits before touching the log |
+| Program started twice | The second copy cannot lock the log, or the port, and exits without touching it |
 
 ## Threat model
 
@@ -68,6 +68,7 @@ The host is trusted. Everyone else on the network is not.
 | Script in a message | `textContent` only, strict Content Security Policy |
 | A website on the laptop posting into the chat | JSON content type required, origin checked, no CORS |
 | DNS rebinding | Host must be an IP address or `localhost` |
-| Flooding | Rate, size and connection limits |
+| Flooding | Rate, size, stream and connection limits |
+| Exposure on a public network | Only nearby address ranges are served |
 | Eavesdropping, copied names, fake servers | Accepted and stated to users |
 | Altered copies of the program | Published checksums |
