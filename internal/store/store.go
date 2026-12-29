@@ -15,12 +15,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Keep is the number of messages retained.
 const Keep = 5000
 
-const formatVersion = 1
+const (
+	formatVersion = 1
+	maxLine       = 64 << 10 // far above the largest record we write
+	maxSeq        = 1 << 53  // the largest integer a browser holds exactly
+)
 
 // Message is one confirmed chat message.
 type Message struct {
@@ -51,6 +56,7 @@ type file interface {
 type Log struct {
 	path   string
 	f      file
+	held   io.Closer // keeps other processes off the log
 	id     string
 	size   int64 // bytes of complete records on disk
 	lines  int   // message lines on disk
@@ -64,7 +70,17 @@ type Log struct {
 // Open loads the log at path, creating it if needed, and removes any torn tail.
 func Open(path string) (*Log, error) { return open(path, Keep) }
 
-func open(path string, keep int) (*Log, error) {
+func open(path string, keep int) (_ *Log, err error) {
+	// Two writers would overwrite each other, so lock before touching anything.
+	held, err := lock(path + ".lock")
+	if err != nil {
+		return nil, fmt.Errorf("%s is already in use; is Doomsday already running? (%w)", path, err)
+	}
+	defer func() {
+		if err != nil {
+			held.Close()
+		}
+	}()
 	// A leftover temporary file means compaction stopped before the rename.
 	if err := os.Remove(path + ".tmp"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -73,7 +89,7 @@ func open(path string, keep int) (*Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Log{path: path, f: f, keep: keep, byID: map[string]uint64{}}
+	l := &Log{path: path, f: f, held: held, keep: keep, byID: map[string]uint64{}}
 	if err := l.load(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -82,19 +98,19 @@ func open(path string, keep int) (*Log, error) {
 }
 
 func (l *Log) load(f *os.File) error {
-	r := bufio.NewReader(f)
+	r := bufio.NewReaderSize(f, maxLine)
 	for first := true; ; {
-		line, err := r.ReadBytes('\n')
+		line, n, err := readLine(r)
 		if err == io.EOF {
 			break // anything left in line is torn and was never confirmed
 		}
 		if err != nil {
 			return err
 		}
-		l.size += int64(len(line))
+		l.size += n
 		if first {
 			var h header
-			if json.Unmarshal(line, &h) != nil || h.Log == "" {
+			if json.Unmarshal(line, &h) != nil || !validID(h.Log) {
 				return errors.New("not a Doomsday log; move the file aside to start a new one")
 			}
 			if h.V != formatVersion {
@@ -105,7 +121,7 @@ func (l *Log) load(f *os.File) error {
 		}
 		l.lines++
 		var m Message
-		if json.Unmarshal(bytes.TrimSpace(line), &m) != nil || m.ID == "" || m.Seq <= l.seq {
+		if json.Unmarshal(bytes.TrimSpace(line), &m) != nil || m.ID == "" || m.Seq <= l.seq || m.Seq >= maxSeq {
 			continue // damaged record; leave it in place
 		}
 		l.add(m)
@@ -140,6 +156,28 @@ func (l *Log) load(f *os.File) error {
 		return l.create()
 	}
 	return nil
+}
+
+// readLine returns the next line and its length on disk. A line too long to be
+// ours is consumed but returned empty, so it is skipped without being held.
+func readLine(r *bufio.Reader) (line []byte, n int64, err error) {
+	long := false
+	for {
+		chunk, err := r.ReadSlice('\n')
+		n += int64(len(chunk))
+		if err == bufio.ErrBufferFull {
+			long = true
+			continue
+		}
+		if long {
+			chunk = nil
+		}
+		return chunk, n, err
+	}
+}
+
+func validID(id string) bool {
+	return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == ""
 }
 
 func (l *Log) create() error {
@@ -189,7 +227,7 @@ func (l *Log) Append(m Message) (Message, error) {
 }
 
 // Close releases the file.
-func (l *Log) Close() error { return l.f.Close() }
+func (l *Log) Close() error { return errors.Join(l.f.Close(), l.held.Close()) }
 
 func (l *Log) add(m Message) {
 	l.seq = m.Seq

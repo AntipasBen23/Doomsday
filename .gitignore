@@ -4,6 +4,7 @@
 *.out
 doomsday.log
 doomsday.log.tmp
+doomsday.log.lock
 .DS_Store
 .claude/
 *.pdf
